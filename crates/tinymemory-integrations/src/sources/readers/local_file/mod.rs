@@ -101,25 +101,6 @@ pub(crate) fn modified_at(metadata: &std::fs::Metadata) -> Option<DateTime<Utc>>
     metadata.modified().ok().map(DateTime::<Utc>::from)
 }
 
-/// Read `canonical` (already containment-checked by the caller) whole,
-/// refusing it when it is over the size cap.
-pub(crate) fn read_capped(canonical: PathBuf, id: String) -> Result<LocalFile> {
-    let metadata = std::fs::metadata(&canonical)?;
-    if metadata.len() > FOLDER_FILE_SIZE_CAP_BYTES {
-        return Err(Error::TooLarge(format!(
-            "file exceeds {FOLDER_FILE_SIZE_CAP_BYTES}-byte limit: {}",
-            canonical.display()
-        )));
-    }
-    let bytes = std::fs::read(&canonical)?;
-    Ok(LocalFile {
-        modified: modified_at(&metadata),
-        path: canonical,
-        id,
-        bytes,
-    })
-}
-
 /// The error for a path that is, or passes through, a symbolic link.
 pub(crate) fn symlink_refused(path: &Path) -> Error {
     Error::PathEscape(format!("symbolic link refused: {}", path.display()))
