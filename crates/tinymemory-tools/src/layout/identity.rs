@@ -8,6 +8,7 @@
 //! | --- | --- | --- |
 //! | Host pin | `agent_id` | `root` |
 //! | Definition pin | definition's `agent_id` | definition's `root` |
+//! | Parent definition pin | definition id | nearest pinned parent's `root` |
 //! | Team member | definition id | `team:<team>` |
 //! | Default | definition id, else `assistant` | namespace root |
 //!
@@ -75,6 +76,8 @@ pub struct Identity {
     pub agent_id: Option<String>,
     /// The team containing the acting agent.
     pub team: Option<String>,
+    /// The definition ids that spawned this agent, nearest first.
+    pub parents: Vec<String>,
 }
 
 impl Identity {
@@ -89,7 +92,7 @@ impl Identity {
     pub fn agent(agent_id: &str) -> Self {
         Self {
             agent_id: non_blank(agent_id),
-            team: None,
+            ..Self::default()
         }
     }
 
@@ -99,15 +102,25 @@ impl Identity {
         Self {
             agent_id: non_blank(agent_id),
             team: non_blank(team),
+            parents: Vec::new(),
         }
     }
 
     /// Work performed by a child agent in the same team as this identity.
+    ///
+    /// The child records this identity's definition and its parents, so an
+    /// unpinned child resolves to its nearest pinned parent's root.
     #[must_use]
     pub fn child(&self, agent_id: &str) -> Self {
+        let agent_id = non_blank(agent_id);
+        if agent_id == self.agent_id {
+            return self.clone();
+        }
+        let parents = self.agent_id.iter().chain(&self.parents).cloned().collect();
         Self {
-            agent_id: non_blank(agent_id),
+            agent_id,
             team: self.team.clone(),
+            parents,
         }
     }
 
@@ -122,6 +135,11 @@ impl Identity {
             .unwrap_or_else(|| DEFAULT_AGENT_ID.to_string());
         let root = parse_root(pins.root.as_deref())
             .or_else(|| parse_root(definition.and_then(|pin| pin.root.as_deref())))
+            .or_else(|| {
+                self.parents.iter().find_map(|parent| {
+                    parse_root(pins.agents.get(parent).and_then(|pin| pin.root.as_deref()))
+                })
+            })
             .or_else(|| self.team.as_deref().map(team_root))
             .unwrap_or(Namespace::ROOT);
         let layout = match MemoryLayout::new(root) {
