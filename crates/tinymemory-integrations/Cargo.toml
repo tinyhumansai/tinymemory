@@ -89,6 +89,11 @@ tracing = { version = "0.1", optional = true }
 # SQL.
 rusqlite = { version = "0.41", features = ["bundled", "functions"], optional = true }
 
+[target.'cfg(unix)'.dependencies]
+# Folder and file sources open each path component relative to the directory
+# handle above it and never through a symbolic link (`openat`, `O_NOFOLLOW`).
+rustix = { version = "1", default-features = false, features = ["fs", "std"], optional = true }
+
 [dev-dependencies]
 # The behavioural suite every engine must pass, run over both CortexDB wires'
 # doubles, and the reference engine the import driver is tested against.
@@ -130,7 +135,7 @@ documents-office = ["documents", "dep:pdf-extract", "dep:calamine", "dep:quick-x
 brain = ["documents", "dep:tinymemory-tools"]
 # `sources`: readers, host source types/validation, state types and placement
 # support. Target validation uses `url` but links no HTTP client.
-sources = ["documents", "dep:tinymemory-tools", "dep:url", "dep:regex", "dep:walkdir", "dep:chrono", "dep:log", "dep:tracing"]
+sources = ["documents", "dep:tinymemory-tools", "dep:url", "dep:regex", "dep:walkdir", "dep:chrono", "dep:log", "dep:tracing", "dep:rustix"]
 # JSON Schema derives for source reader and host configuration types.
 schema = ["sources", "dep:schemars"]
 # The readers that fetch over the network — GitHub, RSS, web pages — and
