@@ -328,6 +328,85 @@ async fn symlinks_cannot_escape_the_configured_folder() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlinked_folder_root_is_neither_listed_nor_read() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new().unwrap();
+    let outside = tmp.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("secret.md"), "secret").unwrap();
+    let root = tmp.path().join("notes");
+    symlink(&outside, &root).unwrap();
+    let source = folder_source(&root.to_string_lossy());
+
+    let error = FolderReader
+        .list_items(&source, config())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, crate::sources::Error::PathEscape(_)),
+        "got {error:?}"
+    );
+    let error = FolderReader
+        .read_item(&source, "secret.md", config())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, crate::sources::Error::PathEscape(_)),
+        "got {error:?}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_listed_file_replaced_by_a_symlink_is_not_read() {
+    use std::os::unix::fs::symlink;
+
+    let base = TempDir::new().unwrap();
+    fs::write(base.path().join("other.md"), "other").unwrap();
+    fs::write(base.path().join("note.md"), "note").unwrap();
+    let source = folder_source(&base.path().to_string_lossy());
+    let items = FolderReader.list_items(&source, config()).await.unwrap();
+    assert_eq!(items.len(), 2);
+
+    fs::remove_file(base.path().join("note.md")).unwrap();
+    symlink(base.path().join("other.md"), base.path().join("note.md")).unwrap();
+    let error = FolderReader
+        .read_item(&source, "note.md", config())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, crate::sources::Error::PathEscape(_)),
+        "got {error:?}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_listed_directory_replaced_by_a_symlink_is_not_read() {
+    use std::os::unix::fs::symlink;
+
+    let base = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    fs::create_dir_all(base.path().join("sub")).unwrap();
+    fs::write(base.path().join("sub/note.md"), "note").unwrap();
+    fs::write(outside.path().join("note.md"), "secret").unwrap();
+    let source = folder_source(&base.path().to_string_lossy());
+
+    fs::remove_dir_all(base.path().join("sub")).unwrap();
+    symlink(outside.path(), base.path().join("sub")).unwrap();
+    let error = FolderReader
+        .read_item(&source, "sub/note.md", config())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, crate::sources::Error::PathEscape(_)),
+        "got {error:?}"
+    );
+}
+
 // ── openhuman#5830: relative paths resolve against the workspace ─────────────
 
 /// Build a workspace containing `relative_docs/note.md` and return both paths.
