@@ -14,6 +14,12 @@ ignore = [
     # panic guards. Replace pdf-extract when a maintained pure-Rust parser can
     # pass the existing PDF fixtures and live document pipeline.
     { id = "RUSTSEC-2026-0192", reason = "optional PDF conversion path; replacement is tracked above" },
+    # RUSTSEC-2026-0543 and RUSTSEC-2026-0555 mark chrono and chrono-tz
+    # unmaintained; all versions are affected and no fixed release exists. They
+    # carry timestamps and timezone conversion in the API and tool crates.
+    # Replace with jiff or time once the public timestamp types can move.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; no fixed release; replacement tracked above" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained; no fixed release; replacement tracked above" },
 ]
 
 [licenses]
