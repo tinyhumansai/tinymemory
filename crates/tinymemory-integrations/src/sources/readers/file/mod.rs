@@ -71,7 +71,7 @@ impl FileReader {
     }
 
     /// Check `item_id` names this source's file and read it, refusing it when
-    /// the file or the directory holding it is a symbolic link.
+    /// the file or the directory immediately holding it is a symbolic link.
     fn read_listed(
         &self,
         source: &MemorySourceEntry,

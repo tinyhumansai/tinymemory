@@ -49,9 +49,14 @@ takes markdown, plain text and source code (`is_default_candidate`). Either way
 it skips hidden files and directories and `target`, `node_modules`,
 `__pycache__` and `venv`, refuses files over `FOLDER_FILE_SIZE_CAP_BYTES`
 (10 MiB), and never follows a symbolic link: a folder or file source whose path
-is one is refused, the walk does not descend through them, and a read opens
+is one is refused, the walk does not descend through them, and a read on Unix opens
 each component below the root through the directory handle above it, so it
-cannot leave the root even when a listed path is replaced before it is read. A
+cannot leave the root even when a listed path is replaced before it is read.
+The no-link rule covers the configured root and everything below it; a file
+source covers the file and its immediate directory, and directories further up
+the configured path are resolved normally. On other platforms the same links
+are refused, but the check and the open are separate steps, so a link swapped in
+between is not caught. A
 relative path is anchored on the workspace, not the process working directory.
 
 ## Who decides when
