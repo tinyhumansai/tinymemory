@@ -68,9 +68,9 @@ impl LocalFile {
 /// directory the host happened to start in (for the desktop app, its build
 /// directory — tinyhumansai/openhuman#5830).
 pub(crate) fn resolve_base(base_path: &str, workspace: &Path) -> PathBuf {
-    let configured = Path::new(base_path);
+    let configured: PathBuf = Path::new(base_path).components().collect();
     if configured.is_absolute() {
-        configured.to_path_buf()
+        configured
     } else {
         workspace.join(configured)
     }
@@ -191,6 +191,10 @@ mod open {
         .union(OFlags::DIRECTORY)
         .union(OFlags::NOFOLLOW)
         .union(OFlags::CLOEXEC);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const DIRECTORY_HANDLE: OFlags = DIRECTORY.union(OFlags::PATH);
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    const DIRECTORY_HANDLE: OFlags = DIRECTORY;
     const REGULAR: OFlags = OFlags::RDONLY
         .union(OFlags::NOFOLLOW)
         .union(OFlags::NONBLOCK)
@@ -205,7 +209,7 @@ mod open {
         last: &OsStr,
         shown: &Path,
     ) -> Result<(File, PathBuf)> {
-        let mut dir = rustix::fs::open(root, DIRECTORY, Mode::empty()).map_err(|errno| {
+        let mut dir = rustix::fs::open(root, DIRECTORY_HANDLE, Mode::empty()).map_err(|errno| {
             refusal(errno, shown, || {
                 std::fs::symlink_metadata(root)
                     .is_ok_and(|metadata| metadata.file_type().is_symlink())
@@ -218,7 +222,7 @@ mod open {
             return Err(symlink_refused(root));
         }
         for name in parents {
-            dir = open_at(&dir, name, DIRECTORY, shown)?;
+            dir = open_at(&dir, name, DIRECTORY_HANDLE, shown)?;
         }
         let file = open_at(&dir, last, REGULAR, shown)?;
         Ok((File::from(file), real_root))

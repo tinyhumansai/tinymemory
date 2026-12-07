@@ -361,6 +361,64 @@ async fn a_symlinked_folder_root_is_neither_listed_nor_read() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_symlinked_folder_root_is_refused_with_a_trailing_separator_or_dot() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new().unwrap();
+    let outside = tmp.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("secret.md"), "secret").unwrap();
+    let root = tmp.path().join("notes");
+    symlink(&outside, &root).unwrap();
+
+    for suffix in ["/", "/."] {
+        let source = folder_source(&format!("{}{suffix}", root.to_string_lossy()));
+        let error = FolderReader
+            .list_items(&source, config())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, crate::sources::Error::PathEscape(_)),
+            "list {suffix:?}: {error:?}"
+        );
+        let error = FolderReader
+            .read_item(&source, "secret.md", config())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, crate::sources::Error::PathEscape(_)),
+            "read {suffix:?}: {error:?}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_file_beneath_a_search_only_directory_is_read() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().join("notes");
+    let sub = root.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join("a.md"), "hello").unwrap();
+    fs::set_permissions(&sub, fs::Permissions::from_mode(0o111)).unwrap();
+    let listable = fs::read_dir(&sub).is_ok();
+    let result = FolderReader
+        .read_item(
+            &folder_source(&root.to_string_lossy()),
+            "sub/a.md",
+            config(),
+        )
+        .await;
+    fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
+    if !listable {
+        assert_eq!(result.unwrap().body.trim(), "hello");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_listed_file_replaced_by_a_symlink_is_not_read() {
     use std::os::unix::fs::symlink;
 
