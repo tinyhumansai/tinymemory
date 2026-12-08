@@ -21,7 +21,7 @@ use crate::sources::types::{
 };
 
 use super::SourceReader;
-use super::local_file::{LocalFile, modified_at, read_capped, resolve_base};
+use super::local_file::{LocalFile, modified_at, read_beneath, refuse_symlink, resolve_base};
 
 /// A reader over one local file.
 #[derive(Debug, Clone, Copy, Default)]
@@ -50,8 +50,9 @@ impl FileReader {
     ///
     /// [`Error::NotFound`] for a missing file, [`Error::Invalid`] for a path
     /// that is not a regular file, [`Error::TooLarge`] for one over
-    /// [`crate::sources::FOLDER_FILE_SIZE_CAP_BYTES`], and [`Error::Io`] for a read
-    /// failure.
+    /// [`crate::sources::FOLDER_FILE_SIZE_CAP_BYTES`], [`Error::PathEscape`]
+    /// when the file is replaced by a symbolic link while it is read, and
+    /// [`Error::Io`] for a read failure.
     pub fn read_path(path: &Path) -> Result<LocalFile> {
         if !path.exists() {
             return Err(Error::NotFound(format!(
@@ -66,11 +67,11 @@ impl FileReader {
                 canonical.display()
             )));
         }
-        let id = file_name(&canonical);
-        read_capped(canonical, id)
+        read_in_parent(&canonical)
     }
 
-    /// Check `item_id` names this source's file and read it.
+    /// Check `item_id` names this source's file and read it, refusing it when
+    /// the file or the directory immediately holding it is a symbolic link.
     fn read_listed(
         &self,
         source: &MemorySourceEntry,
@@ -84,8 +85,21 @@ impl FileReader {
                 "item '{item_id}' is not this source's file '{expected}'"
             )));
         }
-        Self::read_path(&path)
+        read_in_parent(&path)
     }
+}
+
+/// Read `path` beneath its parent directory, so neither the file nor that
+/// directory is followed through a symbolic link.
+fn read_in_parent(path: &Path) -> Result<LocalFile> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| Error::Invalid(format!("not a file path: {}", path.display())))?;
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    read_beneath(parent, Path::new(name), file_name(path))
 }
 
 /// The final component of `path`, lossily decoded.
@@ -107,6 +121,7 @@ impl SourceReader for FileReader {
         workspace: &Path,
     ) -> Result<Vec<SourceItem>> {
         let path = Self::resolve(source, workspace)?;
+        refuse_symlink(&path)?;
         let metadata = std::fs::metadata(&path)
             .map_err(|_| Error::NotFound(format!("file not found: {}", path.display())))?;
         let id = file_name(&path);
