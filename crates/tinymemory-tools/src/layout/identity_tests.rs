@@ -85,6 +85,47 @@ fn child_identity_keeps_its_parent_team() {
 }
 
 #[test]
+fn child_of_a_pinned_agent_uses_the_nearest_pinned_parent_root() {
+    let mut pins = IdentityPins::default();
+    pins.agents.insert(
+        "lead".to_string(),
+        AgentPin {
+            root: Some("project:lead".to_string()),
+            ..AgentPin::default()
+        },
+    );
+    pins.agents.insert(
+        "scout".to_string(),
+        AgentPin {
+            root: Some("project:scout".to_string()),
+            ..AgentPin::default()
+        },
+    );
+    let lead = Identity::team_member("acme", "lead");
+
+    let helper = lead.child("helper").resolve(&pins);
+    assert_eq!(helper.agent_id, "helper");
+    assert_eq!(helper.root(), &ns("project:lead"));
+
+    let scout = lead.child("scout");
+    assert_eq!(scout.resolve(&pins).root(), &ns("project:scout"));
+    assert_eq!(
+        scout.child("helper").resolve(&pins).root(),
+        &ns("project:scout")
+    );
+    assert_eq!(
+        lead.child("helper").child("runner").resolve(&pins).root(),
+        &ns("project:lead")
+    );
+}
+
+#[test]
+fn child_with_its_own_id_is_unchanged() {
+    let lead = Identity::team_member("acme", "lead");
+    assert_eq!(lead.child("lead"), lead);
+}
+
+#[test]
 fn recall_defaults_to_enabled_like_the_host_config() {
     assert!(Identity::root().resolve(&IdentityPins::default()).recall);
 }

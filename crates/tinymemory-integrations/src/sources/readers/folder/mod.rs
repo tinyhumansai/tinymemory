@@ -8,8 +8,9 @@
 //!
 //! - file sizes are capped at [`FOLDER_FILE_SIZE_CAP_BYTES`] (10 MB) on both
 //!   list and read;
-//! - `read_item` is guarded against path traversal and symlink escapes via
-//!   [`ensure_within_base`], and symlinks are never followed while walking;
+//! - symbolic links are never followed: a folder root that is one is refused,
+//!   the walk does not descend through them, and `read_item` opens each
+//!   component below the root without following one;
 //! - version-control, build and dependency directories (`.git`, `target`,
 //!   `node_modules`, …) and hidden files and directories are skipped, so a
 //!   folder source never ingests a repository's object store or a `.env`.
@@ -33,7 +34,7 @@ use crate::sources::types::{
 };
 
 use super::SourceReader;
-use super::local_file::{LocalFile, ensure_within_base, modified_at, read_capped, resolve_base};
+use super::local_file::{LocalFile, modified_at, read_beneath, refuse_symlink, resolve_base};
 
 /// Directory names never descended into, wherever they appear.
 const IGNORED_DIRS: &[&str] = &[
@@ -133,7 +134,8 @@ impl FolderReader {
     ///
     /// [`Error::Invalid`] for a missing path or an id outside the source's
     /// selection, [`Error::NotFound`] for a missing file,
-    /// [`Error::PathEscape`] for one that resolves outside the folder, and
+    /// [`Error::PathEscape`] for one that leaves the folder or passes through
+    /// a symbolic link, and
     /// [`Error::TooLarge`] for one over the size cap.
     pub fn read_raw(
         &self,
@@ -151,19 +153,7 @@ impl FolderReader {
             )));
         }
 
-        let file_path = base.join(item_id);
-        if !file_path.exists() {
-            return Err(Error::NotFound(format!(
-                "file not found: {}",
-                file_path.display()
-            )));
-        }
-
-        // Containment is checked against the *resolved* base, the same root
-        // the file was joined onto — defends against `..` traversal and
-        // symlink escapes.
-        let canonical_file = ensure_within_base(&base, &file_path)?;
-        read_capped(canonical_file, item_id.to_string())
+        read_beneath(&base, Path::new(item_id), item_id.to_string())
     }
 }
 
@@ -183,6 +173,7 @@ impl SourceReader for FolderReader {
             let configured = source.path.as_deref().unwrap_or_default();
             return Err(missing_folder_error(configured, &base));
         }
+        refuse_symlink(&base)?;
         let selection = Selection::for_source(source)?;
 
         let mut items = Vec::new();

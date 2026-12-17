@@ -90,3 +90,46 @@ fn read_path_returns_the_canonical_path_bytes_and_mtime() {
     assert!(file.modified.is_some());
     assert_eq!(file.text().unwrap(), "fn a() {}");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlinked_file_source_is_neither_listed_nor_read() {
+    use std::os::unix::fs::symlink;
+
+    let workspace = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    fs::write(outside.path().join("config.json"), "secret").unwrap();
+    symlink(
+        outside.path().join("config.json"),
+        workspace.path().join("plan.md"),
+    )
+    .unwrap();
+    let source = file_source("plan.md");
+
+    let error = FileReader
+        .list_items(&source, workspace.path())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::PathEscape(_)), "got {error:?}");
+    let error = FileReader
+        .read_item(&source, "plan.md", workspace.path())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::PathEscape(_)), "got {error:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_source_under_a_symlinked_directory_is_not_read() {
+    use std::os::unix::fs::symlink;
+
+    let workspace = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    fs::write(outside.path().join("plan.md"), "secret").unwrap();
+    symlink(outside.path(), workspace.path().join("notes")).unwrap();
+    let error = FileReader
+        .read_item(&file_source("notes/plan.md"), "plan.md", workspace.path())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::PathEscape(_)), "got {error:?}");
+}
